@@ -6,7 +6,7 @@
  */
 
 const DB_NAME = 'recite843';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let _db = null;
 
@@ -26,6 +26,10 @@ function open() {
       }
       if (!db.objectStoreNames.contains('meta')) {
         db.createObjectStore('meta', { keyPath: 'key' });
+      }
+      // 用户自己新增或修改的词条
+      if (!db.objectStoreNames.contains('userCards')) {
+        db.createObjectStore('userCards', { keyPath: 'id' });
       }
     };
     req.onsuccess = () => { _db = req.result; resolve(_db); };
@@ -89,16 +93,34 @@ export const allMeta = () =>
   open().then(db => wrap(db.transaction('meta').objectStore('meta').getAll()))
     .then(list => Object.fromEntries(list.map(x => [x.key, x.value])));
 
+/* ---------- userCards（用户自己新增/修改的词条） ---------- */
+
+export const getAllUserCards = () =>
+  open().then(db => wrap(db.transaction('userCards').objectStore('userCards').getAll()))
+    .then(list => Object.fromEntries(list.map(x => [x.id, x])));
+
+export const putUserCard = card =>
+  tx('userCards', 'readwrite', s => s.put(card));
+
+export const deleteUserCard = id =>
+  tx('userCards', 'readwrite', s => s.delete(id));
+
+export const clearUserCards = () =>
+  tx('userCards', 'readwrite', s => s.clear());
+
 /* ---------- 全量导出 / 导入 ---------- */
 
 export async function exportAll() {
-  const [progress, logs, meta] = await Promise.all([getAllProgress(), getLogs(), allMeta()]);
+  const [progress, logs, meta, userCards] = await Promise.all([
+    getAllProgress(), getLogs(), allMeta(), getAllUserCards(),
+  ]);
   return {
     app: 'recite843',
     exportedAt: new Date().toISOString(),
     progress,
     logs,
     meta,
+    userCards,
   };
 }
 
@@ -113,6 +135,9 @@ export async function importAll(data) {
     await addLog(rest);
   }
   for (const [k, v] of Object.entries(data.meta || {})) await setMeta(k, v);
+  const userCards = Object.values(data.userCards || {});
+  await clearUserCards();
+  for (const c of userCards) await putUserCard(c);
   return progress.length;
 }
 

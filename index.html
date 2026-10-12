@@ -70,12 +70,14 @@ try { document.documentElement.dataset.theme = localStorage.getItem('theme843') 
   </section>
 
   <button class="primary" id="btnStart">开始学习</button>
+  <button class="text-link" id="btnRestart" hidden></button>
 
   <section class="card">
-    <h2>专题练习</h2>
+    <h2>更多</h2>
     <button class="row-btn" id="btnBrowse"></button>
     <button class="row-btn" id="btnDebates">辨析题</button>
     <button class="row-btn" id="btnBundles">真题整题模拟</button>
+    <button class="row-btn" id="btnMy">我的词条</button>
   </section>
 
   <p class="backup-warn" id="backupWarn" hidden></p>
@@ -158,6 +160,7 @@ try { document.documentElement.dataset.theme = localStorage.getItem('theme843') 
     <button class="icon" id="btnQuit">✕</button>
     <span id="studyProgress">0 / 0</span>
     <span class="study-top-right">
+      <button class="icon" id="btnEditCard" title="编辑当前词条">✎</button>
       <button class="icon" id="btnMark" title="标记为已练" hidden>✓</button>
       <button class="icon" id="btnBonus" title="再来 5 张">＋5</button>
     </span>
@@ -172,12 +175,13 @@ try { document.documentElement.dataset.theme = localStorage.getItem('theme843') 
             placeholder="凭记忆写出释义（可留空，直接看答案）"></textarea>
           <button class="primary-sm" id="btnCheck">对照答案</button>
         </div>
-        <div class="fc-hint">直接点卡片看答案 · 空格翻面</div>
+        <div class="fc-hint">点卡片翻面 · 空格也可以</div>
       </div>
       <div class="fc-face fc-back">
         <div class="fc-term small" id="fcTermBack"></div>
         <div class="fc-def" id="fcDef"></div>
         <div class="fc-result" id="fcResult" hidden></div>
+        <div class="fc-hint">再点一下翻回正面</div>
       </div>
     </div>
   </div>
@@ -229,6 +233,36 @@ try { document.documentElement.dataset.theme = localStorage.getItem('theme843') 
     <span class="sheet-spacer"></span>
   </div>
   <div class="sheet-body" id="listBody"></div>
+</div>
+
+<!-- ============ 我的词条（列表） ============ -->
+<div class="sheet" id="myView" hidden>
+  <div class="sheet-top">
+    <button class="icon" id="myClose">✕</button>
+    <span id="myTitle">我的词条</span>
+    <button class="icon" id="myAdd" title="新增词条">＋</button>
+  </div>
+  <div class="sheet-body" id="myBody"></div>
+</div>
+
+<!-- ============ 编辑词条（表单） ============ -->
+<div class="sheet" id="editView" hidden>
+  <div class="sheet-top">
+    <button class="icon" id="editClose">✕</button>
+    <span id="editTitle">新增词条</span>
+    <button class="icon" id="editSave" title="保存">保存</button>
+  </div>
+  <div class="sheet-body">
+    <label class="field"><span>词条名</span>
+      <input id="editTerm" type="text" placeholder="要背的名字"></label>
+    <label class="field"><span>释义</span>
+      <textarea id="editDef" rows="7" placeholder="标准答案"></textarea></label>
+    <label class="field"><span>科目</span>
+      <select id="editSubject"></select></label>
+    <label class="chk"><input type="checkbox" id="editSrs" checked> 加入复习计划</label>
+    <button class="ghost danger" id="editDelete" hidden>删除这个词条</button>
+    <p class="muted" id="editHint"></p>
+  </div>
 </div>
 
 <script>

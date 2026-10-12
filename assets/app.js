@@ -104,11 +104,13 @@ const TODAY = todayIndex();
 
 const S = {
   data: null,          // cards.json
+  userCards: {},       // id -> 用户自己新增或修改的词条
   progress: {},        // id -> 学习状态
   meta: {},            // 设置与快照
   queue: [],
   idx: 0,
   flipped: false,
+  revealed: false,     // 是否已经看过答案（决定评分按钮是否出现）
   mode: 'srs',         // 'srs' 正常复习 | 'browse' C 级速览 | 'debate' 辨析题
   label: null,         // 整题模拟时显示"这是哪年哪题"
   session: { rated: 0, correct: 0, isNew: 0 },
@@ -117,6 +119,31 @@ const S = {
 
 /** 只看不评分的模式（速览、辨析题） */
 const noRate = () => S.mode !== 'srs';
+
+/**
+ * 把用户新增/修改的词条并进卡片列表。
+ * 用同一个 id 覆盖，所以对内置词条的修改不会影响学习进度。
+ */
+function mergeUserCards() {
+  const uc = S.userCards;
+  const base = S.data.cards;
+  const baseIds = new Set(base.map(c => c.id));
+  const out = base.map(c => (uc[c.id] ? { ...c, ...uc[c.id] } : c));
+  for (const u of Object.values(uc)) {
+    if (!baseIds.has(u.id)) out.push(u);
+  }
+  S.data.cards = out;
+  S.data.counts.total = out.length;
+  S.data.counts.inSrs = out.filter(c => c.inSrs).length;
+  S.data.counts.excluded = out.length - S.data.counts.inSrs;
+
+  // 队列里存的还是旧对象，改完词条要一并换掉，否则正在背的这张不会更新
+  const byId = new Map(out.map(c => [c.id, c]));
+  for (const item of S.queue) {
+    const fresh = byId.get(item.card.id);
+    if (fresh) item.card = fresh;
+  }
+}
 
 const DEFAULTS = {
   bufferDays: 14,
@@ -207,9 +234,22 @@ function renderToday() {
   $('cDue').textContent = built.counts.learning + built.counts.review;
   $('cDone').textContent = done;
 
-  const empty = built.queue.length === 0;
-  $('btnStart').textContent = empty ? '今天没有待办，休息一下' : `开始学习（${built.queue.length} 张）`;
-  $('btnStart').disabled = empty;
+  // 上次没背完的，按钮变成「继续上次」
+  const pend = setting('session', null);
+  const pending = (pend && pend.day === TODAY && pend.ids && pend.idx < pend.ids.length)
+    ? pend : null;
+  const restart = $('btnRestart');
+  if (pending) {
+    $('btnStart').textContent = `继续上次（还剩 ${pending.ids.length - pending.idx} 张）`;
+    $('btnStart').disabled = false;
+    restart.hidden = false;
+    restart.textContent = '放弃上次进度，重新开始';
+  } else {
+    const empty = built.queue.length === 0;
+    $('btnStart').textContent = empty ? '今天没有待办，休息一下' : `开始学习（${built.queue.length} 张）`;
+    $('btnStart').disabled = empty;
+    restart.hidden = true;
+  }
 
   // 专题入口
   const cCount = S.data.cards.filter(c => !c.inSrs).length;
@@ -323,28 +363,44 @@ async function renderSettings() {
 
 /* ================= 学习流程 ================= */
 
-function startStudy(bonus = 0) {
-  if (!bonus || S.finished) {
+  function openStudy() {
+    $('study').hidden = false;
+    document.body.style.overflow = 'hidden';
+    showCard();
+  }
+
+  function startStudy() {
+    // 有上次没背完的，先接着背
+    if (!S.finished) {
+      const r = restoreSession();
+      if (r) {
+        S.queue = r.queue;
+        S.idx = r.idx;
+        S.mode = r.mode;
+        S.label = r.label;
+        S.session = r.session;
+        S.finished = false;
+        openStudy();
+        return;
+      }
+    }
     const { newQuota, totalCap } = effectiveQuota();
     const built = buildQueue({
       cards: S.data.cards, progress: S.progress, today: TODAY,
-      newQuota, totalCap: totalCap + bonus,
+      newQuota, totalCap,
     });
     if (!built.queue.length) { toast('今天没有待办'); return; }
     S.queue = built.queue;
     S.idx = 0;
-      S.mode = 'srs';
-      S.label = null;
+    S.mode = 'srs';
+    S.label = null;
     S.session = { rated: 0, correct: 0, isNew: 0 };
     S.finished = false;
     if (!S.meta['goal_' + TODAY]) {
       saveSetting('goal_' + TODAY, built.queue.length);
     }
+    openStudy();
   }
-  $('study').hidden = false;
-  document.body.style.overflow = 'hidden';
-  showCard();
-}
 
 /** C 级速览：只翻看，不计入 SRS */
 function startBrowse() {
@@ -461,6 +517,7 @@ function startBrowse() {
   }
 
 function quitStudy() {
+    saveSessionState();          // 存快照，下次可以接着背
   $('study').hidden = true;
   document.body.style.overflow = '';
     S.mode = 'srs';
@@ -468,6 +525,129 @@ function quitStudy() {
   renderToday();
   renderStats();
 }
+
+  /* ================= 断点续背 ================= */
+
+  /** 把当前队列的位置存下来（同步取快照，避免异步期间状态被改） */
+  function saveSessionState() {
+    if (!S.queue.length || S.finished) return;
+    const snap = {
+      day: TODAY,
+      mode: S.mode,
+      label: S.label,
+      ids: S.queue.map(x => x.card.id),
+      idx: S.idx,
+      rated: S.session.rated,
+      correct: S.session.correct,
+      isNew: S.session.isNew,
+    };
+    saveSetting('session', snap);
+  }
+
+  /** 取回今天的快照并还原队列 */
+  function restoreSession() {
+    const st = setting('session', null);
+    if (!st || st.day !== TODAY || !st.ids || st.idx >= st.ids.length) return null;
+    const byId = new Map(S.data.cards.map(c => [c.id, c]));
+    const queue = [];
+    for (const id of st.ids) {
+      const card = byId.get(id);
+      if (card) queue.push({ card, st: S.progress[id] || null });
+    }
+    if (st.idx >= queue.length) return null;
+    return {
+      queue, idx: st.idx, mode: st.mode || 'srs', label: st.label || null,
+      session: { rated: st.rated || 0, correct: st.correct || 0, isNew: st.isNew || 0 },
+    };
+  }
+
+  /* ================= 我的词条 ================= */
+
+  const myList = () =>
+    Object.values(S.userCards).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+
+  function renderMy() {
+    const list = myList();
+    $('myTitle').textContent = `我的词条 · ${list.length}`;
+    $('myBody').innerHTML = list.length
+      ? list.map(c => `
+        <button class="my-item" data-id="${c.id}">
+          <b>${escapeHtml(c.term)}<i class="tag${c.custom ? '' : ' edit'}">${c.custom ? '新增' : '已修改'}</i></b>
+          <span>${escapeHtml(c.definition)}</span>
+        </button>`).join('')
+      : '<p class="muted">还没有。点右上角 ＋ 新增；或者在背的时候点卡片右上角的 ✎ 修改内置词条。</p>';
+  }
+
+  function openMy() {
+    renderMy();
+    $('myView').hidden = false;
+  }
+
+  let editingId = null;
+
+  function openEdit(card) {
+    editingId = card ? card.id : null;
+    $('editTitle').textContent = card ? '编辑词条' : '新增词条';
+    $('editTerm').value = card ? card.term : '';
+    $('editDef').value = card ? card.definition : '';
+    $('editSubject').value = card ? card.subject : '创新设计';
+    $('editSrs').checked = card ? card.inSrs !== false : true;
+    const uc = card ? S.userCards[card.id] : null;
+    $('editDelete').hidden = !uc;
+    $('editDelete').textContent = (uc && !uc.custom) ? '恢复成内置词条原内容' : '删除这个词条';
+    $('editHint').textContent = (card && !uc)
+      ? '保存后会替换内置词条的内容，学习进度不受影响' : '';
+    $('editView').hidden = false;
+  }
+
+  async function saveEdit() {
+    const term = $('editTerm').value.trim();
+    const definition = $('editDef').value.trim();
+    if (!term || !definition) { toast('词条名和释义都不能为空'); return; }
+    const isNew = !editingId;
+    const id = editingId || ('USER-' + Date.now());
+    const base = S.data.cards.find(c => c.id === id) || {};
+    const rec = {
+      id, term, definition,
+      subject: $('editSubject').value,
+      group: base.group || '我的词条',
+      priority: base.priority || 'B',
+      difficulty: base.difficulty || 2,
+      examYears: base.examYears || [],
+      bundles: base.bundles || [],
+      inSrs: $('editSrs').checked,
+      custom: isNew,
+      updatedAt: Date.now(),
+    };
+    S.userCards[id] = rec;
+    await db.putUserCard(rec);
+    mergeUserCards();
+    $('editView').hidden = true;
+    toast(isNew ? '已添加' : '已保存');
+    renderMy();
+    renderToday();
+    renderStats();
+    if (!$('study').hidden) showCard();
+  }
+
+  async function deleteEdit() {
+    if (!editingId) return;
+    const card = S.userCards[editingId];
+    if (!card) return;
+    const msg = card.custom
+      ? '删除这个词条？'
+      : '恢复成内置词条的原内容？（你之前的学习进度不会变）';
+    if (!confirm(msg)) return;
+    delete S.userCards[editingId];
+    await db.deleteUserCard(editingId);
+    mergeUserCards();
+    $('editView').hidden = true;
+    toast(card.custom ? '已删除' : '已恢复原内容');
+    renderMy();
+    renderToday();
+    renderStats();
+    if (!$('study').hidden) showCard();
+  }
 
 function current() {
   return S.queue[S.idx] || null;
@@ -477,6 +657,7 @@ function showCard() {
   const item = current();
   if (!item) { finishStudy(); return; }
   S.flipped = false;
+  S.revealed = false;
 
   const { card, st } = item;
   const state = st || initialState(card);
@@ -504,6 +685,7 @@ function showCard() {
     $('rateHint').hidden = noRate();
     $('browseBar').hidden = !noRate();
     $('btnBonus').hidden = noRate();
+    $('btnEditCard').hidden = noRate();
     $('btnMark').hidden = S.mode !== 'debate';
     $('btnMark').style.color = debateDone ? 'var(--ok)' : 'var(--muted)';
 
@@ -528,34 +710,43 @@ function showCard() {
           : `${S.session.rated} / ${Math.max(S.queue.length, S.session.rated + 1)}`;
 }
 
-function flip() {
+/**
+ * 翻面：正面 ↔ 背面随时切换。
+ * forceBack = true 时只往前走（「对照答案」用），不做反向切换。
+ */
+function flip(forceBack = false) {
   const item = current();
-  if (!item || S.flipped) return;
-  S.flipped = true;
+  if (!item) return;
 
-  $('fc').querySelector('.fc-front').classList.remove('on');
-  $('fc').querySelector('.fc-back').classList.add('on');
-    $('rate').hidden = noRate();
-  $('rateHint').hidden = true;
-    $('browseBar').hidden = !noRate();
+  S.flipped = forceBack ? true : !S.flipped;
+  if (S.flipped) S.revealed = true;
 
-  // 有默写作答就给出参考重合度，供自己判断掌握程度
-  const typed = $('recallInput').value.trim();
-  const box = $('fcResult');
-  if (typed) {
-    const pct = recallScore(typed, item.card.definition);
-    box.innerHTML =
-      `本张记忆重合度 <b>${pct}%</b><br>仅供参考，最终对错由自己判断` +
-      `<div class="answer">你的作答：${escapeHtml(typed)}</div>`;
-    box.hidden = false;
-  } else {
-    box.hidden = true;
+  $('fc').querySelector('.fc-front').classList.toggle('on', !S.flipped);
+  $('fc').querySelector('.fc-back').classList.toggle('on', S.flipped);
+  // 评分按钮：看过答案之后就一直在（翻回正面也保留，方便随时评分）
+  $('rate').hidden = noRate() || !S.revealed;
+  $('rateHint').hidden = noRate() || S.revealed;
+  $('browseBar').hidden = !noRate();
+
+  // 翻到背面时，有默写作答就给出参考重合度
+  if (S.flipped) {
+    const typed = $('recallInput').value.trim();
+    const box = $('fcResult');
+    if (typed) {
+      const pct = recallScore(typed, item.card.definition);
+      box.innerHTML =
+        `本张记忆重合度 <b>${pct}%</b><br>仅供参考，最终对错由自己判断` +
+        `<div class="answer">你的作答：${escapeHtml(typed)}</div>`;
+      box.hidden = false;
+    } else {
+      box.hidden = true;
+    }
   }
 }
 
 async function rate(r) {
   const item = current();
-  if (!item || !S.flipped) return;
+  if (!item || !S.revealed) return;
   const { card, st } = item;
   const isNew = !st;
 
@@ -576,11 +767,13 @@ async function rate(r) {
     S.queue.push({ card, st: next });      // 当天稍后再出现一次
   }
   S.idx += 1;
+    saveSessionState();
   showCard();
 }
 
 function finishStudy() {
   S.finished = true;
+    saveSetting('session', null);
   const acc = S.session.rated ? Math.round(S.session.correct / S.session.rated * 100) : 0;
   toast(`完成 ${S.session.rated} 张 · 答对率 ${acc}%`, 2600);
   quitStudy();
@@ -665,6 +858,25 @@ function bind() {
     b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
   $('btnStart').addEventListener('click', () => startStudy());
+  $('btnRestart').addEventListener('click', async () => {
+    await saveSetting('session', null);
+    toast('已放弃上次进度');
+    renderToday();
+  });
+  $('btnMy').addEventListener('click', openMy);
+  $('myClose').addEventListener('click', () => { $('myView').hidden = true; });
+  $('myAdd').addEventListener('click', () => openEdit(null));
+  $('myBody').addEventListener('click', e => {
+    const b = e.target.closest('[data-id]');
+    if (b) openEdit(S.data.cards.find(c => c.id === b.dataset.id) || S.userCards[b.dataset.id]);
+  });
+  $('editClose').addEventListener('click', () => { $('editView').hidden = true; });
+  $('editSave').addEventListener('click', saveEdit);
+  $('editDelete').addEventListener('click', deleteEdit);
+  $('btnEditCard').addEventListener('click', () => {
+    const item = current();
+    if (item) openEdit(item.card);
+  });
   $('btnBrowse').addEventListener('click', startBrowse);
   $('btnDebates').addEventListener('click', startDebates);
   $('btnBundles').addEventListener('click', openBundlePicker);
@@ -702,7 +914,7 @@ function bind() {
     if (e.target.closest('#recallBox')) return;   // 点输入框或按钮时不翻面
     flip();
   });
-  $('btnCheck').addEventListener('click', e => { e.stopPropagation(); flip(); });
+  $('btnCheck').addEventListener('click', e => { e.stopPropagation(); flip(true); });
   document.querySelectorAll('#rate button').forEach(b =>
     b.addEventListener('click', e => { e.stopPropagation(); rate(b.dataset.r); }));
 
@@ -773,8 +985,13 @@ async function main() {
     toast('数据加载失败：' + e.message, 4000);
     return;
   }
+  S.userCards = await db.getAllUserCards();
+  mergeUserCards();
   S.progress = await db.getAllProgress();
   S.meta = await db.allMeta();
+
+  $('editSubject').innerHTML =
+    SUBJECT_ORDER.concat(['其他']).map(s => `<option>${s}</option>`).join('');
 
   await db.requestPersistence();
   bind();

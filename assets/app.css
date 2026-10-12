@@ -201,3 +201,31 @@ input[type=date],input[type=number]{
 .weak-item{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px}
 .weak-item:last-child{border-bottom:none}
 .weak-item em{font-style:normal;color:var(--bad);font-variant-numeric:tabular-nums;flex:none}
+
+/* ===== 文字链接按钮 ===== */
+.text-link{display:block;width:100%;padding:12px;font-size:13px;color:var(--muted)}
+.text-link:active{color:var(--accent)}
+
+/* ===== 表单 ===== */
+.field{display:block;margin-bottom:16px}
+.field span{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+.field input,.field textarea,.field select{
+  width:100%;padding:10px 12px;font:inherit;font-size:15px;line-height:1.6;
+  background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:10px
+}
+.field input,.field select{min-height:var(--tap)}
+.field textarea{resize:none}
+.field input:focus,.field textarea:focus,.field select:focus{outline:none;border-color:var(--accent)}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;margin:0 0 18px}
+.chk input{width:20px;height:20px;accent-color:var(--accent)}
+
+/* ===== 我的词条列表 ===== */
+.my-item{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--border);
+  border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.my-item b{display:block;font-size:15px;font-weight:600;margin-bottom:4px}
+.my-item span{display:block;font-size:13px;color:var(--muted);line-height:1.5;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.my-item i.tag{display:inline-block;font-style:normal;font-weight:400;font-size:11px;padding:1px 7px;
+  border-radius:10px;background:var(--accent-soft);color:var(--accent);margin-left:6px;vertical-align:1px}
+.my-item i.tag.edit{background:rgba(232,163,61,.16);color:var(--warn)}
+.my-item:active{border-color:var(--accent)}
