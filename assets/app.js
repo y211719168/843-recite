@@ -111,7 +111,8 @@ const S = {
   idx: 0,
   flipped: false,
   revealed: false,     // 是否已经看过答案（决定评分按钮是否出现）
-  mode: 'srs',         // 'srs' 正常复习 | 'browse' C 级速览 | 'debate' 辨析题
+  mode: 'srs',         // 'srs' 正常复习 | 'browse' C 级速览 | 'allBrowse' 全部速刷 | 'debate' 辨析题
+  browseSort: 'importance',
   label: null,         // 整题模拟时显示"这是哪年哪题"
   session: { rated: 0, correct: 0, isNew: 0 },
   finished: false,
@@ -155,6 +156,27 @@ const SUBJECT_ORDER = [
   '数据结构', '计算机组成原理', '计算机网络',
   '概率论与数理统计', '线性代数', '计算机软件技术基础', '创新设计',
 ];
+const PRIORITY_ORDER = { S: 0, A: 1, B: 2, C: 3 };
+const PRIORITY_LABEL = {
+  S: 'S 级 · 高频', A: 'A 级 · 真题', B: 'B 级', C: 'C 级 · 低频',
+};
+const subjectRank = subject => {
+  const i = SUBJECT_ORDER.indexOf(subject);
+  return i < 0 ? SUBJECT_ORDER.length : i;
+};
+
+function sprintOrder(a, b) {
+  return (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9)
+    || subjectRank(a.subject) - subjectRank(b.subject)
+    || a.term.localeCompare(b.term, 'zh');
+}
+
+function knowledgeOrder(a, b) {
+  return subjectRank(a.subject) - subjectRank(b.subject)
+    || String(a.group).localeCompare(String(b.group), 'zh')
+    || (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9)
+    || a.term.localeCompare(b.term, 'zh');
+}
 
 /* ================= 设置读写 ================= */
 
@@ -252,6 +274,12 @@ function renderToday() {
   }
 
   // 专题入口
+  $('btnToc').hidden = S.data.counts.total === 0;
+  $('btnToc').textContent = `词条目录 · ${S.data.counts.total} 条`;
+  const allBrowseBtn = $('btnBrowseAll');
+  allBrowseBtn.hidden = S.data.counts.total === 0;
+  allBrowseBtn.textContent = `全部词条速刷 · ${S.data.counts.total} 条`;
+
   const cCount = S.data.cards.filter(c => !c.inSrs).length;
   const browseBtn = $('btnBrowse');
   browseBtn.hidden = cCount === 0;
@@ -406,7 +434,7 @@ async function renderSettings() {
 function startBrowse() {
   const list = S.data.cards
     .filter(c => !c.inSrs)
-    .sort((a, b) => SUBJECT_ORDER.indexOf(a.subject) - SUBJECT_ORDER.indexOf(b.subject)
+    .sort((a, b) => subjectRank(a.subject) - subjectRank(b.subject)
       || a.term.localeCompare(b.term, 'zh'));
   if (!list.length) { toast('没有 C 级词条'); return; }
   S.queue = list.map(c => ({ card: c, st: null }));
@@ -417,6 +445,75 @@ function startBrowse() {
   $('study').hidden = false;
   document.body.style.overflow = 'hidden';
   showCard();
+}
+
+/** 全部词条速刷：从指定词条开始连续浏览，只看不计入 SRS */
+function startAllBrowse(startId = null, sortMode = 'importance') {
+  const list = [...S.data.cards].sort(
+    sortMode === 'knowledge' ? knowledgeOrder : sprintOrder);
+  if (!list.length) { toast('没有可浏览的词条'); return; }
+  S.queue = list.map(c => ({ card: c, st: null }));
+  S.idx = Math.max(0, startId ? list.findIndex(c => c.id === startId) : 0);
+  S.mode = 'allBrowse';
+  S.browseSort = sortMode;
+  S.label = null;
+  S.session = { rated: 0, correct: 0, isNew: 0 };
+  $('tocView').hidden = true;
+  $('study').hidden = false;
+  document.body.style.overflow = 'hidden';
+  showCard();
+}
+
+function tocCards(sortMode = S.browseSort) {
+  return [...S.data.cards].sort(
+    sortMode === 'knowledge' ? knowledgeOrder : sprintOrder);
+}
+
+function renderToc() {
+  const cards = tocCards();
+  $('tocTitle').textContent = `词条目录 · ${cards.length} 条`;
+  document.querySelectorAll('#tocSort button').forEach(b =>
+    b.classList.toggle('on', b.dataset.sort === S.browseSort));
+
+  let html = '';
+  let section = '';
+  let group = '';
+  for (const card of cards) {
+    const nextSection = S.browseSort === 'importance'
+      ? card.priority
+      : card.subject;
+    if (nextSection !== section) {
+      section = nextSection;
+      group = '';
+      const count = cards.filter(c =>
+        (S.browseSort === 'importance' ? c.priority : c.subject) === section).length;
+      const title = S.browseSort === 'importance'
+        ? (PRIORITY_LABEL[section] || '未分级')
+        : section;
+      html += `<div class="toc-section"><b>${escapeHtml(title)}</b><span>${count} 条</span></div>`;
+    }
+    if (S.browseSort === 'knowledge' && card.group !== group) {
+      group = card.group;
+      const count = cards.filter(c =>
+        c.subject === section && c.group === group).length;
+      html += `<div class="toc-group"><span>${escapeHtml(group || '未分组')}</span><em>${count}</em></div>`;
+    }
+    html += `
+      <button class="toc-item" data-id="${card.id}">
+        <span><b>${escapeHtml(card.term)}</b><small>${
+          S.browseSort === 'importance'
+            ? `${escapeHtml(card.subject)} · ${escapeHtml(card.group || '未分组')}`
+            : escapeHtml(PRIORITY_LABEL[card.priority] || '未分级')
+        }</small></span>
+        <i>${card.priority === 'S' ? 'S' : card.priority}</i>
+      </button>`;
+  }
+  $('tocBody').innerHTML = html;
+}
+
+function openToc() {
+  renderToc();
+  $('tocView').hidden = false;
 }
 
   /** 辨析题：41 道，练的是答题骨架，不计入 SRS */
@@ -667,7 +764,11 @@ function showCard() {
     const debateDone = S.mode === 'debate' &&
       setting('debateDone', []).includes(+card.id.split('-')[1]);
   $('fcTags').innerHTML =
-    (card.priority === 'S' ? '<span class="s">S 级 · 高频</span>' : '') +
+    (card.priority === 'S'
+      ? '<span class="s">S 级 · 高频</span>'
+      : S.mode === 'allBrowse'
+        ? `<span>${PRIORITY_LABEL[card.priority] || '未分级'}</span>`
+        : '') +
     card.examYears.map(y => `<span class="exam">${y} 考过</span>`).join('') +
     tags.map(t => `<span>${t}</span>`).join('') +
       (S.mode === 'srs'
@@ -678,6 +779,8 @@ function showCard() {
   $('fcTerm').textContent = card.term;
   $('fcTermBack').textContent = card.term;
   $('fcDef').textContent = card.definition;
+  $('fcDef').scrollTop = 0;
+  $('fcDef').scrollLeft = 0;
 
   $('fc').querySelector('.fc-front').classList.add('on');
   $('fc').querySelector('.fc-back').classList.remove('on');
@@ -686,6 +789,7 @@ function showCard() {
     $('browseBar').hidden = !noRate();
     $('btnBonus').hidden = noRate();
     $('btnEditCard').hidden = noRate();
+    $('btnTocStudy').hidden = S.mode !== 'allBrowse';
     $('btnMark').hidden = S.mode !== 'debate';
     $('btnMark').style.color = debateDone ? 'var(--ok)' : 'var(--muted)';
 
@@ -693,6 +797,8 @@ function showCard() {
   $('recallInput').value = '';
     $('recallBox').hidden = noRate();
   $('fcResult').hidden = true;
+  $('btnPrev').disabled = S.idx <= 0;
+  $('btnNext').textContent = S.idx >= S.queue.length - 1 ? '完成浏览' : '下一张';
 
   // 评分按钮上的间隔预览
   const iv = previewIntervals(card, st);
@@ -705,9 +811,26 @@ function showCard() {
       ? `${S.label} · ${S.idx + 1}/${S.queue.length}`
       : S.mode === 'browse'
         ? `C 级速览 ${S.idx + 1} / ${S.queue.length}`
+        : S.mode === 'allBrowse'
+          ? `全部词条速刷 ${S.idx + 1} / ${S.queue.length}`
         : S.mode === 'debate'
           ? `辨析题 ${S.idx + 1} / ${S.queue.length}`
           : `${S.session.rated} / ${Math.max(S.queue.length, S.session.rated + 1)}`;
+}
+
+function moveBrowse(delta) {
+  if (delta < 0) {
+    if (S.idx > 0) { S.idx -= 1; showCard(); }
+    return;
+  }
+  if (S.idx < S.queue.length - 1) {
+    S.idx += 1;
+    showCard();
+    return;
+  }
+  const doneName = S.mode === 'allBrowse' ? '全部词条' : 'C 级';
+  quitStudy();
+  toast(`${doneName}已全部浏览完`);
 }
 
 /**
@@ -877,7 +1000,25 @@ function bind() {
     const item = current();
     if (item) openEdit(item.card);
   });
+  $('btnBrowseAll').addEventListener('click', () => startAllBrowse());
   $('btnBrowse').addEventListener('click', startBrowse);
+  $('btnToc').addEventListener('click', openToc);
+  $('btnTocStudy').addEventListener('click', openToc);
+  $('tocClose').addEventListener('click', () => {
+    $('tocView').hidden = true;
+    if ($('study').hidden) document.body.style.overflow = '';
+  });
+  $('tocSort').addEventListener('click', e => {
+    const b = e.target.closest('[data-sort]');
+    if (!b || b.dataset.sort === S.browseSort) return;
+    S.browseSort = b.dataset.sort;
+    renderToc();
+    $('tocBody').scrollTop = 0;
+  });
+  $('tocBody').addEventListener('click', e => {
+    const b = e.target.closest('[data-id]');
+    if (b) startAllBrowse(b.dataset.id, S.browseSort);
+  });
   $('btnDebates').addEventListener('click', startDebates);
   $('btnBundles').addEventListener('click', openBundlePicker);
   $('btnMark').addEventListener('click', markDebate);
@@ -887,13 +1028,8 @@ function bind() {
     const b = e.target.closest('[data-bundle]');
     if (b) startBundle(b.dataset.bundle);
   });
-  $('btnNext').addEventListener('click', () => {
-    if (S.idx < S.queue.length - 1) { S.idx += 1; showCard(); }
-    else { quitStudy(); toast('C 级已全部浏览完'); }
-  });
-  $('btnPrev').addEventListener('click', () => {
-    if (S.idx > 0) { S.idx -= 1; showCard(); }
-  });
+  $('btnNext').addEventListener('click', () => moveBrowse(1));
+  $('btnPrev').addEventListener('click', () => moveBrowse(-1));
   $('btnQuit').addEventListener('click', quitStudy);
   $('btnBonus').addEventListener('click', () => {
     const extra = S.queue.slice(S.idx, S.idx + 5);
@@ -954,10 +1090,16 @@ function bind() {
   // 键盘：空格翻面，1-4 评分
   document.addEventListener('keydown', e => {
     if ($('study').hidden) return;
+    if (!$('tocView').hidden) return;
     const typing = e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT');
     if (typing) {
       // 正在默写：回车 = 对照答案，其余按键交给输入框
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); flip(); }
+      return;
+    }
+    if (noRate() && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      moveBrowse(e.key === 'ArrowLeft' ? -1 : 1);
       return;
     }
     if (e.code === 'Space' || e.key === 'Enter') { e.preventDefault(); flip(); return; }

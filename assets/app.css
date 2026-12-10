@@ -178,6 +178,7 @@ input[type=date],input[type=number]{
 .browse-bar{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;padding:10px 12px calc(14px + var(--safe-b))}
 .browse-bar button{min-height:52px;border:1px solid var(--border);border-radius:12px;font-size:15px}
 .browse-bar .primary-sm{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+.browse-bar button:disabled{opacity:.35}
 
 /* ===== 弹层 ===== */
 .overlay{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:20px}
@@ -196,6 +197,26 @@ input[type=date],input[type=number]{
 .sheet-item b{display:block;font-size:15px;margin-bottom:4px;font-weight:600}
 .sheet-item span{font-size:13px;color:var(--muted);line-height:1.5}
 .sheet-item:active{border-color:var(--accent)}
+
+/* ===== 词条目录 ===== */
+.toc-toolbar{padding:0 16px 12px;background:var(--bg)}
+.toc-toolbar .seg{grid-template-columns:1fr 1fr}
+.toc-body{padding-top:2px}
+.toc-section{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;
+  padding:9px 10px;margin:0 -4px 6px;background:var(--bg);border-bottom:1px solid var(--border)}
+.toc-section b{font-size:14px}
+.toc-section span{font-size:11px;color:var(--muted)}
+.toc-group{display:flex;justify-content:space-between;padding:8px 10px 4px;font-size:12px;color:var(--muted)}
+.toc-group em{font-style:normal;font-variant-numeric:tabular-nums}
+.toc-item{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;
+  padding:10px 12px;text-align:left;border-bottom:1px solid var(--border)}
+.toc-item span{min-width:0}
+.toc-item b{display:block;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.toc-item small{display:block;margin-top:2px;font-size:11px;color:var(--muted);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.toc-item i{flex:none;width:24px;height:24px;line-height:24px;border-radius:50%;text-align:center;
+  font-style:normal;font-size:11px;font-weight:700;background:var(--accent-soft);color:var(--accent)}
+.toc-item:active{background:var(--surface)}
 
 /* ===== 易错卡清单 ===== */
 .weak-item{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:14px}

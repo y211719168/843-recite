@@ -1,4 +1,4 @@
-const CACHE = 'recite843-v8';
+const CACHE = 'recite843-v9';
 const ASSETS = [
   './',
   './index.html',

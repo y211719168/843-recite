@@ -74,6 +74,8 @@ try { document.documentElement.dataset.theme = localStorage.getItem('theme843') 
 
   <section class="card">
     <h2>更多</h2>
+    <button class="row-btn" id="btnToc"></button>
+    <button class="row-btn" id="btnBrowseAll"></button>
     <button class="row-btn" id="btnBrowse"></button>
     <button class="row-btn" id="btnDebates">辨析题</button>
     <button class="row-btn" id="btnBundles">真题整题模拟</button>
@@ -160,6 +162,7 @@ try { document.documentElement.dataset.theme = localStorage.getItem('theme843') 
     <button class="icon" id="btnQuit">✕</button>
     <span id="studyProgress">0 / 0</span>
     <span class="study-top-right">
+      <button class="icon" id="btnTocStudy" title="词条目录" hidden>☰</button>
       <button class="icon" id="btnEditCard" title="编辑当前词条">✎</button>
       <button class="icon" id="btnMark" title="标记为已练" hidden>✓</button>
       <button class="icon" id="btnBonus" title="再来 5 张">＋5</button>
@@ -243,6 +246,22 @@ try { document.documentElement.dataset.theme = localStorage.getItem('theme843') 
     <button class="icon" id="myAdd" title="新增词条">＋</button>
   </div>
   <div class="sheet-body" id="myBody"></div>
+</div>
+
+<!-- ============ 词条目录 ============ -->
+<div class="sheet" id="tocView" hidden>
+  <div class="sheet-top">
+    <button class="icon" id="tocClose">✕</button>
+    <span id="tocTitle">词条目录</span>
+    <span class="sheet-spacer"></span>
+  </div>
+  <div class="toc-toolbar">
+    <div class="seg" id="tocSort">
+      <button data-sort="importance">按重要程度</button>
+      <button data-sort="knowledge">按知识点板块</button>
+    </div>
+  </div>
+  <div class="sheet-body toc-body" id="tocBody"></div>
 </div>
 
 <!-- ============ 编辑词条（表单） ============ -->
